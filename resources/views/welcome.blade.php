@@ -402,7 +402,7 @@
 
         {{-- ── New course start ── --}}
         <div id="startSection">
-            <div class="meta-grid">
+            <!--div class="meta-grid">
                 <div class="meta-item">
                     <div class="value">3</div>
                     <div class="label">Chapters</div>
@@ -415,7 +415,7 @@
                     <div class="value">Free</div>
                     <div class="label">Access</div>
                 </div>
-            </div>
+            </div-->
 
             <button id="startBtn" onclick="startCourse()">
                 Start Course

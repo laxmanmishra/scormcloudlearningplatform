@@ -112,9 +112,9 @@ class CourseController extends Controller
 
                         // Re-apply player settings in case they were never set on this registration
                         $this->scorm->setRegistrationConfiguration($registrationId, [
-                            'PlayerShowCourseStructure' => 'false',
-                            'PlayerShowNavBar'          => 'false',
-                            'PlayerShowTitleBar'        => 'false',
+                            'PlayerShowCourseStructure' => 'true',
+                            'PlayerShowNavBar'          => 'true',
+                            'PlayerShowTitleBar'        => 'true',
                         ]);
 
                         $existing->update([
