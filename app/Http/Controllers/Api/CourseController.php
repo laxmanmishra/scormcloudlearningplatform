@@ -56,28 +56,86 @@ class CourseController extends Controller
                     'last_activity_at' => now(),
                 ]);
 
-                // 2 – Unique registration ID for SCORM Cloud
-                $registrationId = 'reg-' . Str::uuid();
+                // 2 – Check for an existing incomplete registration on SCORM Cloud
+                //     for this course (reuse it to avoid hitting account limits).
+                $existing = CourseRegistration::where('course_id', $courseId)
+                    ->whereNotIn('completion_status', ['passed', 'completed', 'failed'])
+                    ->whereNotNull('registration_id')
+                    ->latest()
+                    ->first();
 
-                // 3 – Create registration on SCORM Cloud
-                $this->scorm->createRegistration(
-                    courseId:       $courseId,
-                    registrationId: $registrationId,
-                    learnerId:      $guestId,
-                    firstName:      'Guest',
-                    lastName:       'User',
-                );
+                $createFresh = function () use ($courseId, $guestId, $learner): array {
+                    $registrationId = 'reg-' . Str::uuid();
 
-                // 4 – Persist to local DB
-                $registration = CourseRegistration::create([
-                    'guest_learner_id' => $learner->id,
-                    'registration_id'  => $registrationId,
-                    'course_id'        => $courseId,
-                    'completion_status'=> 'unknown',
-                ]);
+                    $this->scorm->createRegistration(
+                        courseId:       $courseId,
+                        registrationId: $registrationId,
+                        learnerId:      $guestId,
+                        firstName:      'Guest',
+                        lastName:       'User',
+                    );
 
-                // 5 – Get launch URL
-                $launchUrl = $this->scorm->getLaunchUrl(
+                    $registration = CourseRegistration::create([
+                        'guest_learner_id'  => $learner->id,
+                        'registration_id'   => $registrationId,
+                        'course_id'         => $courseId,
+                        'completion_status' => 'unknown',
+                    ]);
+
+                    return [$registrationId, $registration];
+                };
+
+                if ($existing) {
+                    // Verify the registration still exists in SCORM Cloud before reusing.
+                    // If it was deleted on the SCORM Cloud side (404), fall back to a fresh one.
+                    // Bust cache first so the check hits the live API, not a stale cached response.
+                    $this->scorm->bustProgressCache($existing->registration_id);
+                    $registrationExistsInCloud = false;
+                    try {
+                        $this->scorm->getRegistrationProgress($existing->registration_id);
+                        $registrationExistsInCloud = true;
+                    } catch (\Throwable $e) {
+                        Log::warning('ScormCloud: reusable registration not found in cloud, creating fresh one', [
+                            'registration_id' => $existing->registration_id,
+                            'error'           => $e->getMessage(),
+                        ]);
+                        // Mark the stale local record as 'failed' so it won't be reused again
+                        // ('failed' is excluded by the reuse query's whereNotIn list above,
+                        //  along with 'passed' and 'completed')
+                        $existing->update(['completion_status' => 'failed']);
+                        $this->scorm->bustProgressCache($existing->registration_id);
+                    }
+
+                    if ($registrationExistsInCloud) {
+                        // Reuse the SCORM Cloud registration under the new guest identity
+                        $registrationId = $existing->registration_id;
+
+                        // Re-apply player settings in case they were never set on this registration
+                        $this->scorm->setRegistrationConfiguration($registrationId, [
+                            'PlayerShowCourseStructure' => 'false',
+                            'PlayerShowNavBar'          => 'false',
+                            'PlayerShowTitleBar'        => 'false',
+                        ]);
+
+                        $existing->update([
+                            'guest_learner_id'  => $learner->id,
+                            'completion_status' => 'unknown',
+                            'last_synced_at'    => null,
+                        ]);
+                        $registration = $existing;
+                    } else {
+                        [$registrationId, $registration] = $createFresh();
+                        $existing = null;
+                    }
+                } else {
+                    // 3 – No reusable registration found — create a fresh one
+                    [$registrationId, $registration] = $createFresh();
+                }
+
+                // 4 – Get (or refresh) launch URL
+                $this->scorm->bustProgressCache($registrationId);
+
+                $launchUrl  = $this->scorm->getLaunchUrl(
                     $registrationId,
                     config('scorm.redirect_on_exit_url')
                 );
@@ -94,6 +152,7 @@ class CourseController extends Controller
                     'registration_id' => $registrationId,
                     'launch_url'      => $launchUrl,
                     'expires_in'      => $ttlMinutes * 60,
+                    'reused'          => isset($existing),
                 ];
             });
 
@@ -103,9 +162,13 @@ class CourseController extends Controller
             ], 201);
         } catch (Throwable $e) {
             Log::error('Course start failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
-            return response()->json([
-                'error' => 'Failed to start course. Please try again.',
-            ], 500);
+
+            // Surface a helpful message when the SCORM Cloud account limit is hit
+            $message = str_contains($e->getMessage(), 'maximum number of registrations')
+                ? 'Your SCORM Cloud account has reached its registration limit. Please delete old test registrations or upgrade your plan, then try again.'
+                : 'Failed to start course. Please try again.';
+
+            return response()->json(['error' => $message], 500);
         }
     }
 

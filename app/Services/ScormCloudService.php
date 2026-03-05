@@ -103,7 +103,38 @@ class ScormCloudService
             'learnerId'      => $learnerId,
         ]);
 
+        // Apply player UI settings immediately after registration creation.
+        $this->setRegistrationConfiguration($registrationId, [
+            'PlayerShowCourseStructure' => 'false',
+            'PlayerShowNavBar'          => 'false',
+            'PlayerShowTitleBar'        => 'false',
+        ]);
+
         return $response;
+    }
+
+    /**
+     * Set configuration settings on an existing registration.
+     *
+     * @param  string  $registrationId
+     * @param  array<string, string>  $settings  Map of settingId => value
+     */
+    public function setRegistrationConfiguration(string $registrationId, array $settings): void
+    {
+        $payload = [
+            'settings' => array_map(
+                fn (string $id, string $value) => ['settingId' => $id, 'value' => $value],
+                array_keys($settings),
+                array_values($settings)
+            ),
+        ];
+
+        $this->post("registrations/{$registrationId}/configuration", $payload);
+
+        Log::info('ScormCloud: registration configuration set', [
+            'registrationId' => $registrationId,
+            'settings'       => $settings,
+        ]);
     }
 
     /**
@@ -119,12 +150,10 @@ class ScormCloudService
         $ttl      = config('scorm.launch_link_ttl', 120);
 
         return Cache::remember($cacheKey, $ttl * 60, function () use ($registrationId, $redirectOnExit) {
-            $query = [];
-            if ($redirectOnExit) {
-                $query['redirectOnExitUrl'] = $redirectOnExit;
-            }
-            $url = "registrations/{$registrationId}/launchLink";
-            $body = ['expiry' => config('scorm.launch_link_ttl', 120) * 60];
+            $url  = "registrations/{$registrationId}/launchLink";
+            $body = [
+                'expiry' => config('scorm.launch_link_ttl', 120) * 60,
+            ];
 
             if ($redirectOnExit) {
                 $body['redirectOnExitUrl'] = $redirectOnExit;
@@ -145,7 +174,9 @@ class ScormCloudService
         $ttl      = config('scorm.registration_cache_ttl', 3600);
 
         return Cache::remember($cacheKey, $ttl, function () use ($registrationId) {
-            return $this->get("registrations/{$registrationId}/progress");
+            // SCORM Cloud v2: progress data lives on the registration resource itself.
+            // GET /registrations/{id}/progress does not exist — correct path is GET /registrations/{id}
+            return $this->get("registrations/{$registrationId}", ['includeChildResults' => 'true']);
         });
     }
 
