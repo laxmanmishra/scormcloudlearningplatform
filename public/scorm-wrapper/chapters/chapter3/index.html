@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Chapter 3 – Hands-On Practice</title>
+    <style>
+        body { font-family:'Segoe UI',sans-serif; margin:0; background:#1e293b; color:#f1f5f9; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+        .content { max-width:680px; padding:40px; text-align:center; }
+        h1 { color:#34d399; margin-bottom:16px; }
+        p  { color:#94a3b8; line-height:1.7; margin-bottom:24px; }
+        button { padding:12px 28px; background:#059669; color:#fff; border:none; border-radius:8px; font-size:1rem; cursor:pointer; transition:all .2s; }
+        button:hover { background:#047857; }
+    </style>
+</head>
+<body>
+    <div class="content">
+        <h1>Chapter 3: Hands-On Practice</h1>
+        <p>Congratulations on reaching the final chapter! Apply everything you have learnt and complete the exercises below. Once done, click the button to finalise your course.</p>
+        <p>This is a <strong>stub chapter</strong>. Replace this file with your Articulate Rise exported <code>index.html</code>.</p>
+        <button onclick="completeChapter()">Finish Course</button>
+    </div>
+    <script>
+        function getAPI() {
+            try {
+                if (window.parent && window.parent.API_1484_11) return window.parent.API_1484_11;
+                if (window.parent && window.parent.API)          return window.parent.API;
+            } catch (_) {}
+            return null;
+        }
+        (function () {
+            const api = getAPI();
+            if (api && api.Initialize) api.Initialize('');
+            else if (api && api.LMSInitialize) api.LMSInitialize('');
+        }());
+        function completeChapter() {
+            const api = getAPI();
+            if (api) {
+                if (api.SetValue) { api.SetValue('cmi.completion_status','completed'); api.SetValue('cmi.success_status','passed'); api.Commit(''); api.Terminate(''); }
+                else if (api.LMSSetValue) { api.LMSSetValue('cmi.core.lesson_status','completed'); api.LMSCommit(''); api.LMSFinish(''); }
+            }
+            document.querySelector('button').textContent = 'Course Complete ✓';
+            document.querySelector('button').disabled    = true;
+        }
+    </script>
+</body>
+</html>
